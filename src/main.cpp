@@ -9,6 +9,7 @@
 #include "bambu_bus_ams.h"
 #include "ADC_DMA.h"
 #include "Debug_log.h"
+#include "Terminal.h"
 #include <string.h>
 
 WS2812_class SYS_RGB;
@@ -190,6 +191,9 @@ int main(void)
     DEBUG("\n\n===== BMCU Terminal =====\n");
     DEBUG("Welcome to BMCU debug terminal\n");
 
+    Terminal_init();
+    DEBUG("Type 'help' for command list\n");
+    
     ams_init();
     Flash_saves_init();
 
@@ -224,10 +228,9 @@ int main(void)
     Motion_control_init();
     bus_init();
 
-    DEBUG("START\n");
-
     while (1)
     {
+        Terminal_process_input();
         const ahubus_package_type   ahub_stu     = ahubus_run();
         const bambubus_package_type bambubus_stu = bambubus_run();
         bus_port_to_host.send_package();
