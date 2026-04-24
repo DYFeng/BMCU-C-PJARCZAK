@@ -21,6 +21,12 @@ void Debug_log_time(void);
 extern void Debug_log_write(const void *data);
 extern void Debug_log_write_buf(const void *data,int num);
 extern void Debug_log_printf(const char *fmt, ...);
+extern void Debug_log_write_float(float value, int precision);
+
+#define DEBUG_FLOAT_1(val)         Debug_log_write_float(val, 3)
+#define DEBUG_FLOAT_2(val, prec)   Debug_log_write_float(val, prec)
+#define DEBUG_FLOAT_GET(_1, _2, name, ...)  name
+#define DEBUG_float(...)            DEBUG_FLOAT_GET(__VA_ARGS__, DEBUG_FLOAT_2, DEBUG_FLOAT_1)(__VA_ARGS__)
 
 #define DEBUG_time_log()
 

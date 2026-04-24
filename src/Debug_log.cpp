@@ -116,13 +116,102 @@ void Debug_log_write_buf(const void *data, int num)
 
 
 
+static void float_to_str(float val, int precision, char *buf, int buf_size)
+{
+    if (buf_size < 1) return;
+    
+    if (val < 0)
+    {
+        *buf++ = '-';
+        val = -val;
+        buf_size--;
+    }
+    
+    int int_part = (int)val;
+    float frac = val - (float)int_part;
+    
+    int digits = 0;
+    int temp = int_part;
+    while (temp > 0) {
+        digits++;
+        temp /= 10;
+    }
+    if (digits == 0) digits = 1;
+    
+    int pos = 0;
+    temp = int_part;
+    char int_buf[12] = {0};
+    if (temp == 0) {
+        int_buf[0] = '0';
+    } else {
+        for (int i = digits - 1; i >= 0; i--) {
+            int_buf[i] = '0' + (temp % 10);
+            temp /= 10;
+        }
+    }
+    
+    for (int i = 0; i < digits && pos < buf_size - 1; i++) {
+        buf[pos++] = int_buf[i];
+    }
+    
+    if (precision > 0 && pos < buf_size - 1) {
+        buf[pos++] = '.';
+        for (int i = 0; i < precision && pos < buf_size - 1; i++) {
+            frac *= 10;
+            int digit = (int)frac;
+            buf[pos++] = '0' + (digit % 10);
+            frac -= digit;
+        }
+    }
+    buf[pos] = '\0';
+}
+
+void Debug_log_write_float(float value, int precision)
+ {
+     char buf[20] = {0};
+     float_to_str(value, precision, buf, sizeof(buf));
+     Debug_log_write(buf);
+ }
+
 void Debug_log_printf(const char *fmt, ...)
 {
     char buf[80] = {0};
+    char out[80] = {0};
     va_list args;
     va_start(args, fmt);
-    vsnprintf(buf, sizeof(buf), fmt, args);
+    
+    const char *p = fmt;
+    int out_pos = 0;
+    
+    while (*p && out_pos < (int)(sizeof(out) - 1))
+    {
+        if (*p != '%' || *(p + 1) == '\0')
+        {
+            out[out_pos++] = *p++;
+            continue;
+        }
+        
+        p++;
+        if (*p == 'f')
+        {
+            float val = va_arg(args, double);
+            char float_buf[20] = {0};
+            float_to_str(val, 3, float_buf, sizeof(float_buf));
+            for (int i = 0; float_buf[i] && out_pos < (int)(sizeof(out) - 1); i++) {
+                out[out_pos++] = float_buf[i];
+            }
+            p++;
+        }
+        else
+        {
+            out[out_pos++] = '%';
+            continue;
+        }
+    }
+    
     va_end(args);
+    
+    vsnprintf(buf, sizeof(buf), out, args);
     Debug_log_write(buf);
 }
 
