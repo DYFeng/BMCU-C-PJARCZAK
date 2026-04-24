@@ -13,6 +13,7 @@
 
 extern void RGB_update();
 extern AS5600_soft_IIC_many MC_AS5600;
+extern void Motion_control_set_PWM(uint8_t CHx, int PWM);
 
 #ifdef Debug_log_on
 
@@ -80,7 +81,12 @@ void Terminal_process_input()
         DEBUG("                    sec: duration in seconds\n");
         DEBUG("                    Format: ch0 ch1 ch2 ch3\n");
         DEBUG("                    Offline channels show 0\n");
-        DEBUG("                    Example: angles 5 (output for 5 seconds)\n\n");
+        DEBUG("                    Example: angles 5 (output for 5 seconds)\n");
+        DEBUG("motor <ch> <pwm>   - Control motor rotation\n");
+        DEBUG("                    ch: 0-3\n");
+        DEBUG("                    pwm: -1000 to 1000\n");
+        DEBUG("                    Positive: forward, Negative: reverse, 0: stop\n");
+        DEBUG("                    Example: motor 0 500 (forward)\n\n");
         DEBUG("Hint: Input limited to %d characters\n", TERMINAL_RX_BUFFER_SIZE);
     }
     else if (strcmp(cmd, "rgb") == 0)
@@ -253,6 +259,38 @@ void Terminal_process_input()
                 }
                 
                 DEBUG("\nFast mode completed. Total readings: %d\n\n", count);
+            }
+        }
+    }
+    else if (strcmp(cmd, "motor") == 0)
+    {
+        char *arg_ch = strtok(NULL, " ");
+        char *arg_pwm = strtok(NULL, " ");
+        
+        if (!arg_ch || !arg_pwm)
+        {
+            DEBUG("Usage: motor <ch> <pwm>\n");
+            DEBUG("  ch: 0-3\n");
+            DEBUG("  pwm: -1000 to 1000\n");
+            DEBUG("  Positive: forward, Negative: reverse, 0: stop\n\n");
+        }
+        else
+        {
+            int ch = atoi(arg_ch);
+            int pwm = atoi(arg_pwm);
+            
+            if (ch < 0 || ch > 3)
+            {
+                DEBUG("Error: channel must be 0-3\n\n");
+            }
+            else if (pwm < -1000 || pwm > 1000)
+            {
+                DEBUG("Error: pwm must be between -1000 and 1000\n\n");
+            }
+            else
+            {
+                Motion_control_set_PWM(ch, pwm);
+                DEBUG("Set motor channel %d to PWM: %d\n\n", ch, pwm);
             }
         }
     }
