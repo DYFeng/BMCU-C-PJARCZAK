@@ -1,6 +1,8 @@
 #include "Debug_log.h"
 #include <string.h>
 #include <stddef.h>
+#include <cstdio>
+#include <cstdarg>
 
 #include "ch32v20x_rcc.h"
 #include "ch32v20x_gpio.h"
@@ -8,15 +10,7 @@
 #include "ch32v20x_dma.h"
 #include "ch32v20x_misc.h"
 
-/* ===== IRQ ===== */
-void USART3_IRQHandler(void) __attribute__((interrupt("WCH-Interrupt-fast")));
-void USART3_IRQHandler(void)
-{
-    if (USART_GetITStatus(USART3, USART_IT_RXNE) != RESET)
-    {
-        (void)USART_ReceiveData(USART3);
-    }
-}
+
 
 static DMA_InitTypeDef g_dma;
 static uint8_t g_dbg_inited = 0;
@@ -90,10 +84,10 @@ void Debug_log_time(void) { }
 void Debug_log_write(const void *data)
 {
     int n = (int)strlen((const char*)data);
-    Debug_log_write_num(data, n);
+    Debug_log_write_buf(data, n);
 }
 
-void Debug_log_write_num(const void *data, int num)
+void Debug_log_write_buf(const void *data, int num)
 {
     if (num <= 0) return;
     if (!g_dbg_inited) Debug_log_init();
@@ -115,7 +109,21 @@ void Debug_log_write_num(const void *data, int num)
     USART_DMACmd(USART3, USART_DMAReq_Tx, ENABLE);
 
     /* wait DMA/UART complete */
+    while (DMA_GetFlagStatus(DMA1_FLAG_TC2) == RESET) { }
     while (USART_GetFlagStatus(USART3, USART_FLAG_TC) == RESET) { }
+    DMA_ClearFlag(DMA1_FLAG_TC2 | DMA1_FLAG_TE2);
+}
+
+
+
+void Debug_log_printf(const char *fmt, ...)
+{
+    char buf[80] = {0};
+    va_list args;
+    va_start(args, fmt);
+    vsnprintf(buf, sizeof(buf), fmt, args);
+    va_end(args);
+    Debug_log_write(buf);
 }
 
 __attribute__((used))
@@ -123,7 +131,7 @@ int _write(int fd, char *buf, int size)
 {
 #ifdef Debug_log_on
     (void)fd;
-    Debug_log_write_num(buf, size);
+    Debug_log_write_buf(buf, size);
 #else
     (void)fd; (void)buf; (void)size;
 #endif

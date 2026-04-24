@@ -187,6 +187,9 @@ int main(void)
     delay(50);
 
     DEBUG_init();
+    DEBUG("\n\n===== BMCU Terminal =====\n");
+    DEBUG("Welcome to BMCU debug terminal\n");
+
     ams_init();
     Flash_saves_init();
 
