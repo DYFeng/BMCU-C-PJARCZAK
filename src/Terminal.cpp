@@ -14,6 +14,8 @@
 extern void RGB_update();
 extern AS5600_soft_IIC_many MC_AS5600;
 extern void Motion_control_set_PWM(uint8_t CHx, int PWM);
+extern void ADC_DMA_poll(void);
+extern const float* ADC_DMA_get_value(void);
 
 #ifdef Debug_log_on
 
@@ -70,13 +72,10 @@ void Terminal_process_input()
         DEBUG("rgb <ch> <idx> <r> <g> <b> - Set RGB LED\n");
         DEBUG("                    ch: 0-3, idx: LED index, r/g/b: 0-255\n");
         DEBUG("                    Example: rgb 0 0 255 0 0 (red on ch0 idx0)\n");
-        DEBUG("angle <ch>        - Get angle every second for 10 seconds\n");
+        DEBUG("angle <ch>        - Get angle every second for 30 seconds\n");
         DEBUG("                    ch: 0-3\n");
         DEBUG("                    Angle range: 0-4095 (12-bit, 0-360°)\n");
         DEBUG("                    Example: angle 0 (get angle for channel 0)\n");
-        DEBUG("angle <ch> fast    - Get angle as fast as possible for 10 seconds\n");
-        DEBUG("                    ch: 0-3\n");
-        DEBUG("                    Example: angle 0 fast (fast mode)\n");
         DEBUG("angles <sec>     - Get angles for all channels as fast as possible\n");
         DEBUG("                    sec: duration in seconds\n");
         DEBUG("                    Format: ch0 ch1 ch2 ch3\n");
@@ -86,7 +85,25 @@ void Terminal_process_input()
         DEBUG("                    ch: 0-3\n");
         DEBUG("                    pwm: -1000 to 1000\n");
         DEBUG("                    Positive: forward, Negative: reverse, 0: stop\n");
-        DEBUG("                    Example: motor 0 500 (forward)\n\n");
+        DEBUG("                    Example: motor 0 500 (forward)\n");
+        DEBUG("pull <ch>        - Get pull ADC every second for 30 seconds\n");
+        DEBUG("                    ch: 0-3\n");
+        DEBUG("                    Output: voltage in V\n");
+        DEBUG("                    Range: 1.0-2.0V typical, calibrated to 1.65V center\n");
+        DEBUG("                    Example: pull 0\n");
+        DEBUG("pulls <sec>      - Get pull ADC for all channels as fast as possible\n");
+        DEBUG("                    sec: duration in seconds\n");
+        DEBUG("                    Format: ch0 ch1 ch2 ch3\n");
+        DEBUG("                    Example: pulls 5 (output for 5 seconds)\n");
+        DEBUG("online <ch>       - Get online ADC every second for 30 seconds\n");
+        DEBUG("                    ch: 0-3\n");
+        DEBUG("                    Output: voltage in V\n");
+        DEBUG("                    Range: <0.30V offline, 0.30-3.00V inserted, >1.7V with filament\n");
+        DEBUG("                    Example: online 0\n");
+        DEBUG("onlines <sec>     - Get online ADC for all channels as fast as possible\n");
+        DEBUG("                    sec: duration in seconds\n");
+        DEBUG("                    Format: ch0 ch1 ch2 ch3\n");
+        DEBUG("                    Example: onlines 5 (output for 5 seconds)\n\n");
         DEBUG("Hint: Input limited to %d characters\n", TERMINAL_RX_BUFFER_SIZE);
     }
     else if (strcmp(cmd, "rgb") == 0)
@@ -131,26 +148,11 @@ void Terminal_process_input()
     else if (strcmp(cmd, "angle") == 0)
     {
         char *arg_ch = strtok(NULL, " ");
-        char *arg_mode = strtok(NULL, " ");
-        bool fast_mode = false;
-        
-        if (arg_mode && strcmp(arg_mode, "fast") == 0)
-        {
-            fast_mode = true;
-        }
-        else if (arg_mode)
-        {
-            DEBUG("Error: Unknown mode. Use 'fast' or no mode\n\n");
-            terminal_rx_index = 0;
-            terminal_line_ready = false;
-            return;
-        }
         
         if (!arg_ch)
         {
-            DEBUG("Usage: angle <ch> [fast]\n");
-            DEBUG("  ch: channel (0-3)\n");
-            DEBUG("  fast: optional, get angle as fast as possible\n\n");
+            DEBUG("Usage: angle <ch>\n");
+            DEBUG("  ch: channel (0-3)\n\n");
         }
         else
         {
@@ -161,58 +163,27 @@ void Terminal_process_input()
             }
             else
             {
-                if (fast_mode)
+                DEBUG("Getting angle for channel %d every second for 30 seconds...\n\n", ch);
+                for (int i = 0; i < 30; i++)
                 {
-                    DEBUG("Getting angle for channel %d as fast as possible for 10 seconds...\n\n", ch);
-                    const uint32_t start_time = time_ticks32();
-                    int count = 0;
-                    
-                    while ((uint32_t)(time_ticks32() - start_time) < ms_to_ticks32(10000u))
+                    MC_AS5600.updata_angle();
+                    if (MC_AS5600.online[ch])
                     {
-                        MC_AS5600.updata_angle();
-                        if (MC_AS5600.online[ch])
-                        {
-                            int16_t angle = MC_AS5600.raw_angle[ch];
-                            const char *magnet_status = "unknown";
-                            if (MC_AS5600.magnet_stu[ch] == AS5600_soft_IIC_many::offline) magnet_status = "offline";
-                            else if (MC_AS5600.magnet_stu[ch] == AS5600_soft_IIC_many::low) magnet_status = "low";
-                            else if (MC_AS5600.magnet_stu[ch] == AS5600_soft_IIC_many::normal) magnet_status = "normal";
-                            else if (MC_AS5600.magnet_stu[ch] == AS5600_soft_IIC_many::high) magnet_status = "high";
-                            DEBUG("Channel %d: Angle = %d, Magnet = %s\n", ch, angle, magnet_status);
-                            count++;
-                        }
-                        else
-                        {
-                            DEBUG("Channel %d: AS5600 offline\n", ch);
-                        }
+                        int16_t angle = MC_AS5600.raw_angle[ch];
+                        const char *magnet_status = "unknown";
+                        if (MC_AS5600.magnet_stu[ch] == AS5600_soft_IIC_many::offline) magnet_status = "offline";
+                        else if (MC_AS5600.magnet_stu[ch] == AS5600_soft_IIC_many::low) magnet_status = "low";
+                        else if (MC_AS5600.magnet_stu[ch] == AS5600_soft_IIC_many::normal) magnet_status = "normal";
+                        else if (MC_AS5600.magnet_stu[ch] == AS5600_soft_IIC_many::high) magnet_status = "high";
+                        DEBUG("[%d/30] Channel %d: Angle = %d, Magnet = %s\n", i+1, ch, angle, magnet_status);
                     }
-                    
-                    DEBUG("\nFast mode completed. Total readings: %d\n\n", count);
-                }
-                else
-                {
-                    DEBUG("Getting angle for channel %d every second for 10 seconds...\n\n", ch);
-                    for (int i = 0; i < 10; i++)
+                    else
                     {
-                        MC_AS5600.updata_angle();
-                        if (MC_AS5600.online[ch])
-                        {
-                            int16_t angle = MC_AS5600.raw_angle[ch];
-                            const char *magnet_status = "unknown";
-                            if (MC_AS5600.magnet_stu[ch] == AS5600_soft_IIC_many::offline) magnet_status = "offline";
-                            else if (MC_AS5600.magnet_stu[ch] == AS5600_soft_IIC_many::low) magnet_status = "low";
-                            else if (MC_AS5600.magnet_stu[ch] == AS5600_soft_IIC_many::normal) magnet_status = "normal";
-                            else if (MC_AS5600.magnet_stu[ch] == AS5600_soft_IIC_many::high) magnet_status = "high";
-                            DEBUG("[%d/10] Channel %d: Angle = %d, Magnet = %s\n", i+1, ch, angle, magnet_status);
-                        }
-                        else
-                        {
-                            DEBUG("[%d/10] Channel %d: AS5600 offline\n", i+1, ch);
-                        }
-                        delay(1000);
+                        DEBUG("[%d/30] Channel %d: AS5600 offline\n", i+1, ch);
                     }
-                    DEBUG("\nAngle measurement completed\n\n");
+                    delay(1000);
                 }
+                DEBUG("\nAngle measurement completed\n\n");
             }
         }
     }
@@ -291,6 +262,198 @@ void Terminal_process_input()
             {
                 Motion_control_set_PWM(ch, pwm);
                 DEBUG("Set motor channel %d to PWM: %d\n\n", ch, pwm);
+            }
+        }
+    }
+    else if (strcmp(cmd, "pull") == 0)
+    {
+        char *arg_ch = strtok(NULL, " ");
+        
+        if (!arg_ch)
+        {
+            DEBUG("Usage: pull <ch>\n");
+            DEBUG("  ch: 0-3\n\n");
+        }
+        else
+        {
+            int ch = atoi(arg_ch);
+            if (ch < 0 || ch > 3)
+            {
+                DEBUG("Error: channel must be 0-3\n\n");
+            }
+            else
+            {
+                DEBUG("Getting pull ADC for channel %d every second for 30 seconds...\n\n", ch);
+                for (int i = 0; i < 30; i++)
+                {
+                    ADC_DMA_poll();
+                    const float *v = ADC_DMA_get_value();
+                    float pull_voltage = 0.0f;
+                    switch (ch)
+                    {
+                    case 0: pull_voltage = v[6]; break;
+                    case 1: pull_voltage = v[4]; break;
+                    case 2: pull_voltage = v[2]; break;
+                    case 3: pull_voltage = v[0]; break;
+                    }
+                    DEBUG("[%d/30] Channel %d: ", i+1, ch);
+                    int raw_value = (int)(pull_voltage * 8190.0f / 3.3f);
+                    DEBUG("%d", raw_value);
+                    DEBUG(" (");
+                    DEBUG_float(pull_voltage);
+                    DEBUG(") V\n");
+                    delay(1000);
+                }
+                DEBUG("\nPull ADC measurement completed\n\n");
+            }
+        }
+    }
+    else if (strcmp(cmd, "pulls") == 0)
+    {
+        char *arg_sec = strtok(NULL, " ");
+        if (!arg_sec)
+        {
+            DEBUG("Usage: pulls <sec>\n");
+            DEBUG("  sec: duration in seconds\n\n");
+        }
+        else
+        {
+            int sec = atoi(arg_sec);
+            if (sec <= 0)
+            {
+                DEBUG("Error: seconds must be positive\n\n");
+            }
+            else
+            {
+                DEBUG("Getting pull ADC for all channels as fast as possible for %d seconds...\n\n", sec);
+                const uint32_t start_time = time_ticks32();
+                int count = 0;
+                
+                while ((uint32_t)(time_ticks32() - start_time) < ms_to_ticks32(sec * 1000u))
+                {
+                    ADC_DMA_poll();
+                    const float *v = ADC_DMA_get_value();
+                    int raw0 = (int)(v[6] * 8190.0f / 3.3f);
+                    int raw1 = (int)(v[4] * 8190.0f / 3.3f);
+                    int raw2 = (int)(v[2] * 8190.0f / 3.3f);
+                    int raw3 = (int)(v[0] * 8190.0f / 3.3f);
+                    DEBUG("%d", raw0);
+                    DEBUG(" (");
+                    DEBUG_float(v[6]);
+                    DEBUG(") ");
+                    DEBUG("%d", raw1);
+                    DEBUG(" (");
+                    DEBUG_float(v[4]);
+                    DEBUG(") ");
+                    DEBUG("%d", raw2);
+                    DEBUG(" (");
+                    DEBUG_float(v[2]);
+                    DEBUG(") ");
+                    DEBUG("%d", raw3);
+                    DEBUG(" (");
+                    DEBUG_float(v[0]);
+                    DEBUG(")");
+                    DEBUG("\n");
+                    count++;
+                }
+                
+                DEBUG("\nCompleted. Total readings: %d\n\n", count);
+            }
+        }
+    }
+    else if (strcmp(cmd, "online") == 0)
+    {
+        char *arg_ch = strtok(NULL, " ");
+        
+        if (!arg_ch)
+        {
+            DEBUG("Usage: online <ch>\n");
+            DEBUG("  ch: 0-3\n\n");
+        }
+        else
+        {
+            int ch = atoi(arg_ch);
+            if (ch < 0 || ch > 3)
+            {
+                DEBUG("Error: channel must be 0-3\n\n");
+            }
+            else
+            {
+                DEBUG("Getting online ADC for channel %d every second for 30 seconds...\n\n", ch);
+                for (int i = 0; i < 30; i++)
+                {
+                    ADC_DMA_poll();
+                    const float *v = ADC_DMA_get_value();
+                    float online_voltage = 0.0f;
+                    switch (ch)
+                    {
+                    case 0: online_voltage = v[7]; break;
+                    case 1: online_voltage = v[5]; break;
+                    case 2: online_voltage = v[3]; break;
+                    case 3: online_voltage = v[1]; break;
+                    }
+                    DEBUG("[%d/30] Channel %d: ", i+1, ch);
+                    int raw_value = (int)(online_voltage * 8190.0f / 3.3f);
+                    DEBUG("%d", raw_value);
+                    DEBUG(" (");
+                    DEBUG_float(online_voltage);
+                    DEBUG(") V\n");
+                    delay(1000);
+                }
+                DEBUG("\nOnline ADC measurement completed\n\n");
+            }
+        }
+    }
+    else if (strcmp(cmd, "onlines") == 0)
+    {
+        char *arg_sec = strtok(NULL, " ");
+        if (!arg_sec)
+        {
+            DEBUG("Usage: onlines <sec>\n");
+            DEBUG("  sec: duration in seconds\n\n");
+        }
+        else
+        {
+            int sec = atoi(arg_sec);
+            if (sec <= 0)
+            {
+                DEBUG("Error: seconds must be positive\n\n");
+            }
+            else
+            {
+                DEBUG("Getting online ADC for all channels as fast as possible for %d seconds...\n\n", sec);
+                const uint32_t start_time = time_ticks32();
+                int count = 0;
+                
+                while ((uint32_t)(time_ticks32() - start_time) < ms_to_ticks32(sec * 1000u))
+                {
+                    ADC_DMA_poll();
+                    const float *v = ADC_DMA_get_value();
+                    int raw0 = (int)(v[7] * 8190.0f / 3.3f);
+                    int raw1 = (int)(v[5] * 8190.0f / 3.3f);
+                    int raw2 = (int)(v[3] * 8190.0f / 3.3f);
+                    int raw3 = (int)(v[1] * 8190.0f / 3.3f);
+                    DEBUG("%d", raw0);
+                    DEBUG(" (");
+                    DEBUG_float(v[7]);
+                    DEBUG(") ");
+                    DEBUG("%d", raw1);
+                    DEBUG(" (");
+                    DEBUG_float(v[5]);
+                    DEBUG(") ");
+                    DEBUG("%d", raw2);
+                    DEBUG(" (");
+                    DEBUG_float(v[3]);
+                    DEBUG(") ");
+                    DEBUG("%d", raw3);
+                    DEBUG(" (");
+                    DEBUG_float(v[1]);
+                    DEBUG(")");
+                    DEBUG("\n");
+                    count++;
+                }
+                
+                DEBUG("\nCompleted. Total readings: %d\n\n", count);
             }
         }
     }
